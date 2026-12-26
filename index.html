@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#3E517A">
+    <title>Smart Home Tandon - Water Tank Monitoring</title>
+    <!-- Font Plus Jakarta Sans & FontAwesome Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- MQTT Paho Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
+
+    <style>
+        :root {
+            --navy: #3E517A;
+            --navy-dark: #283654;
+            --mint: #80E8C6;
+            --mint-dark: #4CD4A9;
+            --yellow: #F7EE99;
+            --bg-main: #F4F6F6;
+            --card-bg: #FFFFFF;
+            --text-muted: #6C7A96;
+            --danger: #E05A5A;
+            --telegram: #229ED9;
+
+            --radius-xl: 24px;
+            --radius-lg: 18px;
+            --radius-md: 12px;
+            --shadow: 0 12px 30px rgba(62, 81, 122, 0.08);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--navy);
+            min-height: 100vh;
+            padding: 16px;
+            display: flex;
+            justify-content: center;
+        }
+
+        /* =========================================
+           SPLASH SCREEN / ANIMASI LOADING 3 DETIK
+           ========================================= */
+        #loading-screen {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(145deg, var(--navy) 0%, var(--navy-dark) 100%);
+            z-index: 99999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.6s ease, visibility 0.6s ease;
+        }
+
+        #loading-screen.hide {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .loader-drop {
+            width: 64px;
+            height: 64px;
+            background: var(--mint);
+            border-radius: 0 50% 50% 50%;
+            transform: rotate(45deg);
+            margin-bottom: 24px;
+            animation: dropBounce 1.2s ease-in-out infinite;
+            box-shadow: 0 0 28px rgba(128, 232, 198, 0.55);
+        }
+
+        @keyframes dropBounce {
+            0%, 100% { transform: rotate(45deg) translateY(0) scale(1); }
+            50% { transform: rotate(45deg) translateY(-10px) scale(1.06); }
+        }
+
+        .loader-title {
+            color: #FFFFFF;
+            font-size: 1.5rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .loader-subtitle {
+            color: var(--yellow);
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-bottom: 22px;
+        }
+
+        .loader-bar-wrap {
+            width: 220px;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 99px;
+            overflow: hidden;
+        }
+
+        .loader-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--mint) 0%, var(--yellow) 100%);
+            border-radius: 99px;
+            animation: loadProgress 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes loadProgress {
+            0% { width: 0%; }
+            100% { width: 100%; }
+        }
+
+        /* =========================================
+           LAYOUT UTAMA (BENTO STYLE)
+           ========================================= */
+        .app-container {
+            width: 100%;
+            max-width: 1120px;
+        }
+
+        /* Top Bar Header */
+        .top-bar {
+            background: var(--navy);
+            color: #FFFFFF;
+            border-radius: var(--radius-xl);
+            padding: 20px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            box-shadow: var(--shadow);
+            margin-bottom: 20px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-logo {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: var(--mint);
+            color: var(--navy);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            box-shadow: 0 4px 12px rgba(128, 232, 198, 0.3);
+        }
+
+        .brand h1 {
+            font-size: 1.3rem;
+            font-weight: 800;
+        }
+
+        .brand p {
+            font-size: 0.78rem;
+            color: var(--mint);
+            font-weight: 600;
+        }
+
+        .top-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Jam Realtime Pill */
+        .clock-box {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            padding: 8px 16px;
+            border-radius: 99px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .clock-box i {
+            color: var(--yellow);
+            font-size: 1rem;
+        }
+
+        .clock-time {
+            font-size: 0.98rem;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            color: #FFFFFF;
+        }
+
+        .clock-date {
+            font-size: 0.72rem;
+            color: rgba(255, 255, 255, 0.75);
+        }
+
+        /* Status MQTT Pill */
+        .mqtt-pill {
+            background: rgba(255, 255, 255, 0.12);
+            padding: 8px 14px;
+            border-radius: 99px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--danger);
+            box-shadow: 0 0 8px var(--danger);
+        }
+
+        .dot.connected {
+            background: var(--mint);
+            box-shadow: 0 0 10px var(--mint);
+        }
+
+        /* Tombol Install */
+        .btn-install {
+            background: var(--yellow);
+            color: var(--navy);
+            border: none;
+            padding: 9px 16px;
+            border-radius: 99px;
+            font-size: 0.8rem;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            transition: transform 0.2s ease;
+        }
+
+        .btn-install:hover {
+            transform: translateY(-2px);
+        }
+
+        /* Bento Grid */
+        .bento-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        @media (min-width: 900px) {
+            .bento-grid {
+                grid-template-columns: 360px 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--radius-xl);
+            padding: 22px;
+            box-shadow: var(--shadow);
+            border: 1px solid rgba(62, 81, 122, 0.06);
+        }
+
+        .card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .card-head-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-head-left i {
+            font-size: 1.2rem;
+            color: var(--navy);
+            background: var(--bg-main);
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .card-head h2 {
+            font-size: 1rem;
+            font-weight: 800;
+        }
+
+        .badge {
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 5px 12px;
+            border-radius: 99px;
+            background: var(--yellow);
+            color: var(--navy);
+        }
+
+        /* Tank Visual */
+        .tank-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .tank-visual {
+            position: relative;
+            width: 190px;
+            height: 270px;
+            margin: 12px 0 20px;
+        }
+
+        .tank-cap {
+            width: 96px;
+            height: 14px;
+            background: var(--navy);
+            border-radius: 8px 8px 0 0;
+            margin: 0 auto;
+        }
+
+        .tank-body {
+            position: relative;
+            width: 100%;
+            height: 256px;
+            border: 5px solid var(--navy);
+            border-radius: 14px 14px 28px 28px;
+            overflow: hidden;
+            background: var(--bg-main);
+        }
+
+        .tank-ruler {
+            position: absolute;
+            right: 10px;
+            top: 8px;
+            bottom: 8px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: var(--navy);
+            opacity: 0.5;
+            z-index: 5;
+        }
+
+        .tank-center-pct {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.4rem;
+            font-weight: 800;
+            color: var(--navy);
+            z-index: 6;
+            text-shadow: 0 2px 10px rgba(255, 255, 255, 0.85);
+            pointer-events: none;
+        }
+
+        /* Waterfall Animation */
+        .waterfall-stream {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 14px;
+            height: 100%;
+            z-index: 4;
+            opacity: 0;
+            transition: opacity 0.3s ease, height 0.3s ease-out;
+            pointer-events: none;
+        }
+
+        .waterfall-stream.active {
+            opacity: 1;
+        }
+
+        .waterfall-stream::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(255,255,255,0.95), rgba(128,232,198,0.9));
+            border-radius: 8px;
+            animation: streamWobble 0.3s infinite alternate;
+        }
+
+        @keyframes streamWobble {
+            0% { transform: scaleX(0.85); }
+            100% { transform: scaleX(1.15); }
+        }
+
+        .water-level {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(180deg, var(--mint) 0%, var(--mint-dark) 100%);
+            transition: height 0.8s ease-in-out, background 0.6s ease;
+            z-index: 2;
+        }
+
+        .wave {
+            position: absolute;
+            top: -12px;
+            left: 0;
+            width: 200%;
+            height: 20px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 120' preserveAspectRatio='none'%3E%3Cpath d='M0,0 C150,90 350,-40 500,40 C650,120 900,20 1200,60 L1200,120 L0,120 Z' fill='%23ffffff'%3E%3C/path%3E%3C/svg%3E");
+            background-size: 160px 20px;
+            opacity: 0.6;
+            animation: waveMove 3.5s linear infinite;
+        }
+
+        @keyframes waveMove {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+
+        .tank-meta-grid {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .meta-box {
+            background: var(--bg-main);
+            border-radius: var(--radius-md);
+            padding: 12px;
+            text-align: center;
+        }
+
+        .meta-label {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .meta-val {
+            font-size: 1.05rem;
+            font-weight: 800;
+            margin-top: 2px;
+        }
+
+        /* Right Side Bento Controls */
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 18px;
+        }
+
+        @media (min-width: 650px) {
+            .controls-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+            .span-2 {
+                grid-column: span 2;
+            }
+        }
+
+        .status-chip {
+            display: inline-block;
+            background: var(--bg-main);
+            padding: 6px 14px;
+            border-radius: 99px;
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: var(--navy);
+            margin-bottom: 14px;
+        }
+
+        /* Timer & Jam Mati Info */
+        .time-info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .time-box {
+            background: var(--bg-main);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .time-box i {
+            font-size: 1.2rem;
+            color: var(--navy);
+        }
+
+        .time-box span {
+            display: block;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .time-box strong {
+            font-size: 0.95rem;
+            color: var(--navy);
+            font-weight: 800;
+        }
+
+        /* Buttons */
+        .btn-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            flex: 1;
+            border: none;
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            font-size: 0.84rem;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: transform 0.15s ease, opacity 0.2s ease;
+        }
+
+        .btn:active {
+            transform: scale(0.96);
+        }
+
+        .btn-navy { background: var(--navy); color: #FFFFFF; }
+        .btn-soft { background: #E6EBF2; color: var(--navy); }
+        .btn-mint { background: var(--mint); color: var(--navy); }
+        .btn-yellow { background: var(--yellow); color: var(--navy); }
+        .btn-danger { background: var(--danger); color: #FFFFFF; }
+        .btn-telegram { background: var(--telegram); color: #FFFFFF; }
+        .btn-outline-danger {
+            background: transparent;
+            color: var(--danger);
+            border: 2px solid var(--danger);
+        }
+
+        .tg-feedback {
+            font-size: 0.78rem;
+            font-weight: 700;
+            margin-top: 10px;
+            display: none;
+        }
+        .tg-feedback.show { display: block; }
+
+        /* Modal Install */
+        .install-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(40, 54, 84, 0.65);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .install-modal.show { display: flex; }
+        .install-modal-box {
+            background: #FFFFFF;
+            border-radius: 22px;
+            padding: 24px;
+            max-width: 340px;
+            text-align: center;
+        }
+        .install-modal-box h3 { margin-bottom: 10px; }
+        .install-modal-box p { font-size: 0.85rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 18px; }
+
+        @media (max-width: 600px) {
+            .time-info-grid { grid-template-columns: 1fr; }
+            .top-bar { padding: 16px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- SPLASH SCREEN LOADING 3 DETIK -->
+    <div id="loading-screen">
+        <div class="loader-drop"></div>
+        <div class="loader-title">Smart Home Tandon</div>
+        <div class="loader-subtitle">Menghubungkan sensor & sistem pompa...</div>
+        <div class="loader-bar-wrap">
+            <div class="loader-bar"></div>
+        </div>
+    </div>
+
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="top-bar">
+            <div class="brand">
+                <div class="brand-logo"><i class="fa-solid fa-faucet-drip"></i></div>
+                <div>
+                    <h1>Smart Home Tandon</h1>
+                    <p>Realtime Monitoring & Kontrol</p>
+                </div>
+            </div>
+
+            <div class="top-right">
+                <div class="clock-box">
+                    <i class="fa-regular fa-clock"></i>
+                    <div>
+                        <div class="clock-time" id="realtime-clock">--:--:--</div>
+                        <div class="clock-date" id="realtime-date">Memuat...</div>
+                    </div>
+                </div>
+
+                <div class="mqtt-pill">
+                    <span class="dot" id="status-dot"></span>
+                    <span id="status-text">Offline</span>
+                </div>
+
+                <button class="btn-install" onclick="installApp()">
+                    <i class="fa-solid fa-download"></i> Install App
+                </button>
+            </div>
+        </header>
+
+        <!-- BENTO GRID -->
+        <main class="bento-grid">
+            <!-- KIRI: VISUAL TANGKI -->
+            <section class="card tank-section">
+                <div class="card-head" style="width:100%;">
+                    <div class="card-head-left">
+                        <i class="fa-solid fa-droplet"></i>
+                        <h2>Level Air Tandon</h2>
+                    </div>
+                    <span class="badge" id="water-status">INIT</span>
+                </div>
+
+                <div class="tank-visual">
+                    <div class="tank-cap"></div>
+                    <div class="tank-body">
+                        <div class="tank-center-pct" id="water-percentage">--%</div>
+                        <div class="tank-ruler">
+                            <span>100%</span>
+                            <span>75%</span>
+                            <span>50%</span>
+                            <span>25%</span>
+                            <span>0%</span>
+                        </div>
+                        <div class="waterfall-stream" id="waterfall-stream"></div>
+                        <div class="water-level" id="water-fill" style="height: 0%;">
+                            <div class="wave"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tank-meta-grid">
+                    <div class="meta-box">
+                        <div class="meta-label">Tinggi Air</div>
+                        <div class="meta-val" id="water-distance">--- cm</div>
+                    </div>
+                    <div class="meta-box">
+                        <div class="meta-label">Status Pompa</div>
+                        <div class="meta-val" id="pump-mini-status">OFF</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- KANAN: KONTROL BENTO -->
+            <section class="controls-grid">
+                <!-- KONTROL POMPA (SPAN 2) -->
+                <div class="card span-2">
+                    <div class="card-head">
+                        <div class="card-head-left">
+                            <i class="fa-solid fa-power-off"></i>
+                            <h2>Kontrol Mesin Pompa</h2>
+                        </div>
+                        <span class="badge" id="pump-value">OFF</span>
+                    </div>
+
+                    <div class="btn-row">
+                        <button class="btn btn-mint" onclick="controlPump('ON')">
+                            <i class="fa-solid fa-play"></i> Hidupkan Pompa
+                        </button>
+                        <button class="btn btn-danger" onclick="controlPump('OFF')">
+                            <i class="fa-solid fa-stop"></i> Matikan Pompa
+                        </button>
+                    </div>
+
+                    <div class="time-info-grid">
+                        <div class="time-box">
+                            <i class="fa-solid fa-stopwatch"></i>
+                            <div>
+                                <span>Durasi Nyala Saat Ini</span>
+                                <strong id="pump-on-duration">00:00:00</strong>
+                            </div>
+                        </div>
+                        <div class="time-box">
+                            <i class="fa-solid fa-clock-rotate-left"></i>
+                            <div>
+                                <span>Terakhir Mesin Mati</span>
+                                <strong id="pump-last-off-clock">Belum tercatat</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODE SISTEM -->
+                <div class="card">
+                    <div class="card-head">
+                        <div class="card-head-left">
+                            <i class="fa-solid fa-sliders"></i>
+                            <h2>Mode Sistem</h2>
+                        </div>
+                    </div>
+                    <div class="status-chip">AKTIF: <span id="mode-value">AUTO</span></div>
+                    <div class="btn-row">
+                        <button class="btn btn-navy" onclick="setSystemMode('AUTO')"><i class="fa-solid fa-robot"></i> AUTO</button>
+                        <button class="btn btn-soft" onclick="setSystemMode('MANUAL')"><i class="fa-solid fa-hand"></i> MANUAL</button>
+                    </div>
+                </div>
+
+                <!-- BUZZER -->
+                <div class="card">
+                    <div class="card-head">
+                        <div class="card-head-left">
+                            <i class="fa-solid fa-volume-high"></i>
+                            <h2>Suara Buzzer</h2>
+                        </div>
+                    </div>
+                    <div class="status-chip">STATUS: <span id="buzzer-value">ON</span></div>
+                    <div class="btn-row">
+                        <button class="btn btn-yellow" onclick="controlBuzzer('ON')"><i class="fa-solid fa-bell"></i> ON</button>
+                        <button class="btn btn-navy" onclick="controlBuzzer('MUTE')"><i class="fa-solid fa-bell-slash"></i> MUTE</button>
+                    </div>
+                </div>
+
+                <!-- TELEGRAM -->
+                <div class="card">
+                    <div class="card-head">
+                        <div class="card-head-left">
+                            <i class="fa-brands fa-telegram" style="color: var(--telegram);"></i>
+                            <h2>Notif Telegram</h2>
+                        </div>
+                    </div>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:14px;">Kirim pesan tes ke grup keluarga.</p>
+                    <button class="btn btn-telegram" style="width:100%;" onclick="testTelegram()">
+                        <i class="fa-solid fa-paper-plane"></i> Tes Kirim Notif
+                    </button>
+                    <div class="tg-feedback" id="tg-feedback"></div>
+                </div>
+
+                <!-- REBOOT ESP -->
+                <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+                    <div class="card-head">
+                        <div class="card-head-left">
+                            <i class="fa-solid fa-microchip" style="color: var(--danger);"></i>
+                            <h2>Perangkat ESP32</h2>
+                        </div>
+                    </div>
+                    <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:14px;">Restart ESP32 jarak jauh bila diperlukan.</p>
+                    <button class="btn btn-outline-danger" style="width:100%;" onclick="rebootESP()">
+                        <i class="fa-solid fa-rotate-right"></i> Reboot ESP32
+                    </button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Modal Install Manual -->
+    <div class="install-modal" id="install-modal">
+        <div class="install-modal-box">
+            <h3>Install Smart Tandon</h3>
+            <p>
+                <b>Android (Chrome):</b> Menu <b>⋮</b> → <b>Tambahkan ke Layar Utama</b>.<br><br>
+                <b>iPhone (Safari):</b> Tombol <b>Share</b> → <b>Add to Home Screen</b>.
+            </p>
+            <button class="btn btn-navy" style="width:100%;" onclick="closeInstallModal()">Tutup</button>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================
+           0. ANIMASI LOADING 3 DETIK
+           ========================================= */
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                document.getElementById('loading-screen').classList.add('hide');
+            }, 3000);
+        });
+
+        /* =========================================
+           1. JAM REALTIME WEB
+           ========================================= */
+        function updateRealtimeClock() {
+            const now = new Date();
+            const jam = now.toLocaleTimeString('id-ID', { hour12: false });
+            const tgl = now.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+            document.getElementById('realtime-clock').innerText = jam;
+            document.getElementById('realtime-date').innerText = tgl;
+        }
+        setInterval(updateRealtimeClock, 1000);
+        updateRealtimeClock();
+
+        function formatJamFromTimestamp(ts) {
+            const d = new Date(ts);
+            return d.toLocaleTimeString('id-ID', { hour12: false });
+        }
+
+        /* =========================================
+           2. SETUP PWA (PAKAI FOTO ./logo.png)
+           ========================================= */
+        const iconUrl = './logo.png';
+        const appleIcon = document.createElement('link');
+        appleIcon.rel = 'apple-touch-icon';
+        appleIcon.href = iconUrl;
+        document.head.appendChild(appleIcon);
+
+        const favicon = document.createElement('link');
+        favicon.rel = 'icon';
+        favicon.href = iconUrl;
+        document.head.appendChild(favicon);
+
+        const manifestData = {
+            name: "Smart Home Tandon",
+            short_name: "SmartTandon",
+            start_url: ".",
+            display: "standalone",
+            background_color: "#F4F6F6",
+            theme_color: "#3E517A",
+            icons: [
+                { src: iconUrl, sizes: "192x192", type: "image/png" },
+                { src: iconUrl, sizes: "512x512", type: "image/png", purpose: "any maskable" }
+            ]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = URL.createObjectURL(manifestBlob);
+        document.head.appendChild(manifestLink);
+
+        let deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+        });
+
+        function installApp() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
+            } else {
+                document.getElementById('install-modal').classList.add('show');
+            }
+        }
+        function closeInstallModal() {
+            document.getElementById('install-modal').classList.remove('show');
+        }
+
+        /* =========================================
+           3. KONFIGURASI MQTT & TELEGRAM
+           ========================================= */
+        const MQTT_HOST = "941be002ec5e47869861c1c75a6fcdc0.s1.eu.hivemq.cloud";
+        const MQTT_PORT = 8884;
+        const MQTT_PATH = "/mqtt";
+        const MQTT_USER = "arif";
+        const MQTT_PASS = "smarthome123";
+
+        const TG_BOT_TOKEN = "9158646475:AAGRTlbSMbPsFJLPgK00rX1HP7CGBJUxy3A";
+        const TG_CHAT_ID   = "-5493783705";
+
+        const CLIENT_ID = "WebTandon_" + Math.random().toString(16).substr(2, 8);
+
+        const TOPIC_SUB_AIR_PERSEN    = "smarthome/air/persen";
+        const TOPIC_SUB_AIR_TINGGI    = "smarthome/air/tinggi";
+        const TOPIC_SUB_POMPA_STATUS  = "smarthome/pompa/status";
+        const TOPIC_SUB_MODE_STATUS   = "smarthome/mode/status";
+        const TOPIC_SUB_BUZZER_STATUS = "smarthome/buzzer/status";
+        const TOPIC_TIMESTAMP_ON      = "smarthome/pompa/time_on";
+        const TOPIC_TIMESTAMP_OFF     = "smarthome/pompa/time_off";
+
+        const TOPIC_CMD_POMPA  = "smarthome/pompa/control";
+        const TOPIC_CMD_MODE   = "smarthome/mode";
+        const TOPIC_CMD_BUZZER = "smarthome/buzzer";
+        const TOPIC_CMD_RESET  = "smarthome/reset";
+
+        var client = new Paho.MQTT.Client(MQTT_HOST, Number(MQTT_PORT), MQTT_PATH, CLIENT_ID);
+        client.onConnectionLost = (res) => { if (res.errorCode !== 0) { updateServerStatus(false); setTimeout(connectMQTT, 3000); } };
+        client.onMessageArrived = onMessageArrived;
+
+        function connectMQTT() {
+            client.connect({
+                timeout: 10,
+                useSSL: true,
+                userName: MQTT_USER,
+                password: MQTT_PASS,
+                keepAliveInterval: 30,
+                onSuccess: () => {
+                    updateServerStatus(true);
+                    client.subscribe(TOPIC_SUB_AIR_PERSEN);
+                    client.subscribe(TOPIC_SUB_AIR_TINGGI);
+                    client.subscribe(TOPIC_SUB_POMPA_STATUS);
+                    client.subscribe(TOPIC_SUB_MODE_STATUS);
+                    client.subscribe(TOPIC_SUB_BUZZER_STATUS);
+                    client.subscribe(TOPIC_TIMESTAMP_ON);
+                    client.subscribe(TOPIC_TIMESTAMP_OFF);
+                },
+                onFailure: () => { updateServerStatus(false); setTimeout(connectMQTT, 5000); }
+            });
+        }
+        connectMQTT();
+
+        /* =========================================
+           4. VARIABEL & LOGIKA TIMER BERBASIS JAM
+           ========================================= */
+        let currentPersen = "INIT";
+        let currentJarak = "INIT";
+        let isPumpOn = false;
+
+        let savedOn = localStorage.getItem('pumpStartTimestamp');
+        let savedOff = localStorage.getItem('lastPumpOffTime');
+
+        let pumpStartTimestamp = (savedOn && savedOn !== "null") ? parseInt(savedOn) : null;
+        let lastPumpOffTime = (savedOff && savedOff !== "null") ? parseInt(savedOff) : null;
+
+        setInterval(updatePumpTimerUI, 1000);
+
+        function onMessageArrived(message) {
+            const topic = message.destinationName;
+            const payload = message.payloadString.trim();
+
+            if (topic === TOPIC_SUB_AIR_PERSEN) {
+                currentPersen = (payload === "INIT") ? "INIT" : parseFloat(payload);
+                updateWaterUI(currentPersen, currentJarak);
+            } else if (topic === TOPIC_SUB_AIR_TINGGI) {
+                currentJarak = (payload === "INIT") ? "INIT" : parseFloat(payload);
+                updateWaterUI(currentPersen, currentJarak);
+            } else if (topic === TOPIC_SUB_POMPA_STATUS) {
+                updateText('pump-value', payload);
+                updateText('pump-mini-status', payload);
+                let statusIsOn = (payload.toUpperCase() === "ON");
+
+                if (statusIsOn) {
+                    isPumpOn = true;
+                    if (!pumpStartTimestamp) {
+                        pumpStartTimestamp = Date.now();
+                        saveTimestamp('pumpStartTimestamp', TOPIC_TIMESTAMP_ON, pumpStartTimestamp);
+                    }
+                } else {
+                    if (isPumpOn) {
+                        isPumpOn = false;
+                        lastPumpOffTime = Date.now();
+                        saveTimestamp('lastPumpOffTime', TOPIC_TIMESTAMP_OFF, lastPumpOffTime);
+                        pumpStartTimestamp = null;
+                        localStorage.removeItem('pumpStartTimestamp');
+                        sendMQTTCommand(TOPIC_TIMESTAMP_ON, "", true);
+                    } else {
+                        isPumpOn = false;
+                    }
+                }
+                toggleWaterfall(isPumpOn);
+                updatePumpTimerUI();
+            } else if (topic === TOPIC_TIMESTAMP_ON && payload && payload !== "0") {
+                let tOn = parseInt(payload);
+                if (!isNaN(tOn)) {
+                    pumpStartTimestamp = tOn;
+                    localStorage.setItem('pumpStartTimestamp', tOn);
+                }
+            } else if (topic === TOPIC_TIMESTAMP_OFF && payload && payload !== "0") {
+                let tOff = parseInt(payload);
+                if (!isNaN(tOff)) {
+                    lastPumpOffTime = tOff;
+                    localStorage.setItem('lastPumpOffTime', tOff);
+                }
+            } else if (topic === TOPIC_SUB_MODE_STATUS) {
+                updateText('mode-value', payload);
+            } else if (topic === TOPIC_SUB_BUZZER_STATUS) {
+                updateText('buzzer-value', (payload === "OFF") ? "MUTE" : "ON");
+            }
+        }
+
+        function updatePumpTimerUI() {
+            const durElem = document.getElementById('pump-on-duration');
+            const offClockElem = document.getElementById('pump-last-off-clock');
+            const now = Date.now();
+
+            if (isPumpOn && pumpStartTimestamp) {
+                let diff = Math.max(0, Math.floor((now - pumpStartTimestamp) / 1000));
+                let h = Math.floor(diff / 3600);
+                let m = Math.floor((diff % 3600) / 60);
+                let s = diff % 60;
+                durElem.innerText = `${pad(h)}:${pad(m)}:${pad(s)}`;
+                offClockElem.innerText = "Sedang menyala";
+            } else {
+                durElem.innerText = "00:00:00";
+                if (lastPumpOffTime) {
+                    offClockElem.innerText = "Mati jam " + formatJamFromTimestamp(lastPumpOffTime);
+                } else {
+                    offClockElem.innerText = "Belum tercatat";
+                }
+            }
+        }
+
+        function pad(n) { return n < 10 ? '0' + n : n; }
+        function updateText(id, val) { const el = document.getElementById(id); if (el) el.innerText = val; }
+
+        function saveTimestamp(key, topic, ts) {
+            localStorage.setItem(key, ts.toString());
+            sendMQTTCommand(topic, ts.toString(), true);
+        }
+
+        function sendMQTTCommand(topic, payload, retained = false) {
+            if (client.isConnected()) {
+                var msg = new Paho.MQTT.Message(payload);
+                msg.destinationName = topic;
+                msg.retained = retained;
+                client.send(msg);
+            }
+        }
+
+        /* =========================================
+           5. KONTROL TOMBOL & VISUAL AIR
+           ========================================= */
+        function setSystemMode(mode) { updateText('mode-value', mode); sendMQTTCommand(TOPIC_CMD_MODE, mode); }
+        function controlBuzzer(state) { updateText('buzzer-value', state); sendMQTTCommand(TOPIC_CMD_BUZZER, state === 'MUTE' ? 'MUTE' : 'ON'); }
+        function rebootESP() { if (confirm("Restart perangkat ESP32 sekarang?")) sendMQTTCommand(TOPIC_CMD_RESET, "RESET"); }
+
+        function controlPump(state) {
+            updateText('pump-value', state);
+            updateText('pump-mini-status', state);
+            if (state === 'ON' && !isPumpOn) {
+                isPumpOn = true;
+                pumpStartTimestamp = Date.now();
+                saveTimestamp('pumpStartTimestamp', TOPIC_TIMESTAMP_ON, pumpStartTimestamp);
+                toggleWaterfall(true);
+            } else if (state === 'OFF' && isPumpOn) {
+                isPumpOn = false;
+                lastPumpOffTime = Date.now();
+                saveTimestamp('lastPumpOffTime', TOPIC_TIMESTAMP_OFF, lastPumpOffTime);
+                pumpStartTimestamp = null;
+                localStorage.removeItem('pumpStartTimestamp');
+                sendMQTTCommand(TOPIC_TIMESTAMP_ON, "", true);
+                toggleWaterfall(false);
+            }
+            updatePumpTimerUI();
+            sendMQTTCommand(TOPIC_CMD_POMPA, state);
+        }
+
+        function toggleWaterfall(active) {
+            const s = document.getElementById('waterfall-stream');
+            if (!s) return;
+            if (active) {
+                s.classList.add('active');
+                let pct = (currentPersen === "INIT") ? 0 : Math.max(0, Math.min(100, parseFloat(currentPersen) || 0));
+                s.style.height = Math.max(0, 100 - pct) + '%';
+            } else {
+                s.classList.remove('active');
+            }
+        }
+
+        function updateWaterUI(percentage, distance) {
+            const pctEl = document.getElementById('water-percentage');
+            const distEl = document.getElementById('water-distance');
+            const badge = document.getElementById('water-status');
+            const fill = document.getElementById('water-fill');
+
+            if (percentage === "INIT" || distance === "INIT") {
+                pctEl.innerText = "INIT";
+                distEl.innerText = "INIT";
+                badge.innerText = "INIT";
+                fill.style.height = "0%";
+                return;
+            }
+
+            let pct = Math.max(0, Math.min(100, parseFloat(percentage) || 0));
+            pctEl.innerText = pct.toFixed(0) + "%";
+            distEl.innerText = distance + " cm";
+            fill.style.height = pct + "%";
+
+            if (pct <= 15) {
+                badge.innerText = "KOSONG";
+                badge.style.background = "#FAD4D4";
+                badge.style.color = "#B83232";
+                fill.style.background = "linear-gradient(180deg, #F7EE99, #E05A5A)";
+            } else if (pct <= 35) {
+                badge.innerText = "RENDAH";
+                badge.style.background = "#F7EE99";
+                badge.style.color = "#3E517A";
+                fill.style.background = "linear-gradient(180deg, #F7EE99, #80E8C6)";
+            } else if (pct <= 75) {
+                badge.innerText = "NORMAL";
+                badge.style.background = "#80E8C6";
+                badge.style.color = "#3E517A";
+                fill.style.background = "linear-gradient(180deg, #80E8C6, #4CD4A9)";
+            } else {
+                badge.innerText = "PENUH";
+                badge.style.background = "#3E517A";
+                badge.style.color = "#FFFFFF";
+                fill.style.background = "linear-gradient(180deg, #80E8C6, #3E517A)";
+            }
+            if (isPumpOn) toggleWaterfall(true);
+        }
+
+        function testTelegram() {
+            const fb = document.getElementById('tg-feedback');
+            fb.classList.add('show');
+            fb.style.color = '#229ED9';
+            fb.innerText = 'Mengirim tes...';
+
+            const jam = new Date().toLocaleTimeString('id-ID', { hour12: false });
+            const msg = `🧪 TES NOTIF WEB (${jam})\nLevel air: ${currentPersen}%\nPompa: ${isPumpOn ? 'ON' : 'OFF'}`;
+            fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage?chat_id=${TG_CHAT_ID}&text=${encodeURIComponent(msg)}`)
+                .then(r => r.json())
+                .then(d => {
+                    fb.style.color = d.ok ? '#28A67D' : '#E05A5A';
+                    fb.innerText = d.ok ? '✅ Terkirim ke grup!' : '❌ Gagal kirim';
+                    setTimeout(() => fb.classList.remove('show'), 3500);
+                })
+                .catch(() => {
+                    fb.style.color = '#E05A5A';
+                    fb.innerText = '❌ Error koneksi Telegram';
+                    setTimeout(() => fb.classList.remove('show'), 3500);
+                });
+        }
+
+        function updateServerStatus(ok) {
+            const dot = document.getElementById('status-dot');
+            const txt = document.getElementById('status-text');
+            if (ok) {
+                dot.classList.add('connected');
+                txt.innerText = "Online";
+            } else {
+                dot.classList.remove('connected');
+                txt.innerText = "Offline";
+            }
+        }
+    </script>
+</body>
+</html>
